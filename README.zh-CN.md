@@ -60,19 +60,23 @@ python scan-drive.py D: --min-mb 200   # 只列出 200 MB 以上的条目
 python scan-drive.py --self-check      # 校验版本号排序与回收站记录解析
 ```
 
-扫描器只读、不删除任何文件，也不跟随目录联接（junction）。扫描器需要
+输出包含：顶层目录大小、像缓存/日志的目录、同款软件的多个旧版本、**全盘大体积
+安装包与压缩包**（程序装完一年还占着 4 GB 的安装包通常就在这里现形）、盘根散落
+的大文件，以及回收站里还剩什么。扫描器只读、不删除任何文件，也不跟随目录联接
+（junction）。扫描器需要
 Python 3.7+；`windows-cleanup.ps1` 本身仍然只依赖系统自带的 Windows PowerShell。
 
 ## 清理内容
 
-* SAFE：用户临时文件、浏览器缓存（Edge / Chrome / Brave / Firefox）、
-  Steam 内置浏览器缓存、崩溃转储、缩略图缓存、WebCache、MATLAB ServiceHost
-  旧版本、微信/QQ 日志与崩溃信息、剪映运行时缓存、NVIDIA / DirectX 着色器
-  缓存、用户级错误报告（WER）、QQ频道 / 网易直播伴侣（日志、网页缓存、
-  媒体 SDK 日志）/ 汽水音乐 / Riot 客户端 / CNKI E-Study / Epic 启动器 /
-  微信 webview profile 缓存。
-* ASK：uv / npm / pip / Unity / cargo / Gradle 缓存、Hugging Face 模型缓存、
-  conda 包缓存（自动调用
+* SAFE：用户临时文件、Squirrel/Electron 安装器临时目录（更新早已装完、
+  却一直留着的 `.nupkg` + `app.7z`）、浏览器缓存（Edge / Chrome / Brave /
+  Firefox）、Steam 内置浏览器缓存、崩溃转储、缩略图缓存、WebCache、
+  MATLAB ServiceHost 旧版本、微信/QQ 日志与崩溃信息、剪映运行时缓存、
+  NVIDIA / DirectX 着色器缓存、用户级错误报告（WER）、QQ频道 / 网易直播伴侣
+  （日志、网页缓存、媒体 SDK 日志）/ 汽水音乐 / Riot 客户端 / CNKI E-Study /
+  Epic 启动器 / 微信 webview profile 缓存。
+* ASK：uv / npm / pip / Unity / cargo / Gradle 缓存、Hugging Face 与 Ollama
+  模型权重、WPS 文档崩溃恢复点、conda 包缓存（自动调用
   `conda clean --all`）、游戏 scratch 缓存、微信内置浏览器缓存与小程序
   插件包（检测到微信进程运行时自动跳过）、WPS 插件组件、浏览器
   Service Worker 数据、更新器残留安装包（含抖音 app_shell_cache）、
@@ -97,6 +101,21 @@ Python 3.7+；`windows-cleanup.ps1` 本身仍然只依赖系统自带的 Windows
 * conda 包缓存通过 `conda clean --all` 清理，找不到 conda 时自动跳过，
   不直接删除目录。
 * 被程序占用的文件自动跳过并给出提示；关闭相应程序后重新运行即可。
+* 若目录因只读属性或 ACL 不给 DELETE 权限而删不掉（部分软件装旧版本时就是这样），
+  脚本会退化为逐个文件删除并清除只读位，整个过程仍然不会进入目录联接的目标。
+
+## 刻意不清理的内容
+
+下面这些在体积报告里很像垃圾，但属于功能数据，脚本一律不碰，确认取舍后再手工处理：
+
+* `C:\Windows\WinSxS`（组件存储）：交给 DISM；清理后会丢失已装更新的回滚数据。
+* 应用内容库：Autodesk Revit/CAD 的样板与族库、Adobe Camera Raw 配置、NVIDIA NGX
+  （DLSS 模型）。删掉后相应功能失效，需重装应用或驱动才能恢复。
+* 驱动厂商留下的驱动备份与驱动安装包：用于回滚驱动。
+* 内核/内存转储（Minidump、LiveKernelReports、MEMORY.DMP）：蓝屏与卡死唯一的现场证据。
+* `pagefile.sys` / `swapfile.sys`、聊天记录与收发文件、项目资料、游戏本体与源码。
+* `conda clean` 报告为"使用中"的包：它们被硬链接进各环境，删目录会破坏环境。
+* 因所属程序正在运行而跳过的项目（微信、Steam、浏览器等）。
 
 ## 说明
 
@@ -107,6 +126,8 @@ Python 3.7+；`windows-cleanup.ps1` 本身仍然只依赖系统自带的 Windows
   需要重新编译着色器，加载稍慢属正常现象。
 * 删除系统 Package Cache / VS 安装包缓存后，部分程序在修复或卸载时需要
   重新下载安装器。
+* 删除 ASK 档的模型权重（Hugging Face、Ollama）与 WPS 恢复点不可逆：
+  模型要重新下载，WPS 会丢失未保存文档的恢复机会。
 
 ## 许可证
 

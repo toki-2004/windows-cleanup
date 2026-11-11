@@ -5,11 +5,12 @@
 .DESCRIPTION
   Categories:
     SAFE  - 100% junk, regenerated automatically
-            (temp files, browser/Steam caches, app logs, shader caches,
-             crash dumps, thumbnails)
+            (temp files, installer temp, browser/Steam caches, app logs,
+             shader caches, crash dumps, thumbnails)
     ASK   - regenerable but possibly useful
-            (package caches - conda via "conda clean", updater leftovers,
-             old app versions, Service Worker data, recycle bin)
+            (package caches - conda via "conda clean", model weights,
+             document recovery points, updater leftovers, old app versions,
+             Service Worker data, recycle bin)
     ADMIN - system-level, requires an elevated shell
             (Windows Temp, Windows Update cache, ProgramData caches,
              CBS/WER logs; memory dumps are kept as crash evidence)
@@ -113,6 +114,9 @@ $R = $env:APPDATA
 # ---------- SAFE items ----------
 Add-Item (Join-Path $L "Temp") "User temp files (contents)" "SAFE" -ClearContents
 Add-Item (Join-Path $L "CrashDumps") "Crash dumps" "SAFE"
+# Squirrel/Electron apps stage updates here and never clean up afterwards:
+# the .nupkg + app.7z of an update that finished months ago stay forever.
+Add-Item (Join-Path $L "SquirrelTemp") "Squirrel installer temp (nupkg/app.7z)" "SAFE"
 Add-Item (Join-Path $L "Microsoft\Windows\WebCache") "WebCache (close browsers first)" "SAFE"
 
 # Browser caches: exact folder names only, never profile/cookie data.
@@ -124,8 +128,10 @@ $chromiumRoots = @(
   (Join-Path $L "Google\Chrome\User Data"),
   (Join-Path $L "BraveSoftware\Brave-Browser\User Data")
 )
-foreach ($root in $chromiumRoots) { Scan-CacheDirs $root "Browser cache: " $cacheNames "SAFE" }
-foreach ($root in $chromiumRoots) { Scan-CacheDirs $root "Browser Service Worker: " $swNames "ASK" }
+foreach ($root in $chromiumRoots) {
+  Scan-CacheDirs $root "Browser cache: " $cacheNames "SAFE"
+  Scan-CacheDirs $root "Browser Service Worker: " $swNames "ASK"
+}
 Scan-CacheDirs (Join-Path $R "Mozilla\Firefox\Profiles") "Browser cache: " $cacheNames "SAFE"
 # Steam embedded browser: cache-like subfolders only, keeps cookies/localStorage
 Scan-CacheDirs (Join-Path $L "Steam\htmlcache") "Steam web cache: " $cacheNames "SAFE"
@@ -137,11 +143,17 @@ Add-Item (Join-Path $R "Tencent\WeChat\log") "WeChat classic log" "SAFE"
 Add-Item (Join-Path $R "Tencent\QQ\webkitex_cache") "QQ embedded browser cache" "SAFE"
 # Other app caches: same exact-name rule, local storage/cookies never touched.
 Scan-CacheDirs (Join-Path $R "qq_guild") "QQ Guild cache: " $cacheNames "SAFE"
-Add-Item (Join-Path $R "webcast_mate\gecko_cache") "NetEase live-companion gecko cache" "SAFE"
-Add-Item (Join-Path $R "webcast_mate\logs") "NetEase live-companion logs" "SAFE"
-Add-Item (Join-Path $R "webcast_mate\biz-logs") "NetEase live-companion business logs" "SAFE"
-Add-Item (Join-Path $R "webcast_mate\Cache") "NetEase live-companion web cache" "SAFE"
-Add-Item (Join-Path $R "webcast_mate\mediasdk_log") "NetEase live-companion media SDK logs" "SAFE"
+# NetEase live-streaming companion (webcast_mate): one folder per concern,
+# keep the table explicit instead of five near-identical lines.
+foreach ($lm in @(
+  @("gecko_cache", "gecko cache"),
+  @("logs", "logs"),
+  @("biz-logs", "business logs"),
+  @("Cache", "web cache"),
+  @("mediasdk_log", "media SDK logs")
+)) {
+  Add-Item (Join-Path $R ("webcast_mate\" + $lm[0])) ("NetEase live-companion " + $lm[1]) "SAFE"
+}
 Add-Item (Join-Path $R "SodaMusic\LunaCacheV2") "Soda Music cache" "SAFE"
 Add-Item (Join-Path $R "riot-client-ux\Cache") "Riot Client web cache" "SAFE"
 Add-Item (Join-Path $env:PUBLIC "Documents\CNKI E-Study\cef_root_cache") "CNKI E-Study browser cache" "SAFE"
@@ -204,6 +216,12 @@ Add-Item (Join-Path $L "ForzaHorizon4\scratch") "Forza Horizon 4 scratch cache" 
 # Hugging Face / generic python model cache: re-downloaded on demand, may be
 # needed offline, so it stays in ASK instead of SAFE.
 Add-Item (Join-Path $env:USERPROFILE ".cache\huggingface") "Hugging Face model cache" "ASK"
+# Local LLM weights: large but re-downloadable ("ollama pull"), and often
+# wanted offline - ASK, never SAFE.
+Add-Item (Join-Path $env:USERPROFILE ".ollama\models") "Ollama models (re-pull to restore)" "ASK"
+# WPS Office crash-recovery copies of documents. Junk after a clean shutdown,
+# but deleting them drops recovery points for unsaved work - ASK only.
+Add-Item (Join-Path $R "Kingsoft\office6\backup") "WPS document recovery points" "ASK"
 
 # Tencent WeChat embedded-browser runtime. Only the HTTP cache and the
 # mini-program plugin package dir are junk. radium/users, /web, /mmkv,
@@ -330,6 +348,30 @@ if ($script:items.Count -eq 0) {
   }
 }
 
+# Last-resort remover for trees that rmdir cannot touch: a file whose ACL grants
+# no DELETE (apps sometimes install their old versions with Users:(RX) only)
+# makes both "rmdir /s /q" and Remove-Item fail with access denied, and the item
+# is then reported as "Skipped/locked" forever. Walk bottom-up, clear the
+# read-only bit, delete entry by entry. Reparse points are removed as links
+# only, so a junction target is never touched.
+function Remove-JunkTree([string]$path) {
+  $node = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+  if ($null -eq $node) { return }
+  if (($node.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    [IO.Directory]::Delete($path, $false)
+    return
+  }
+  foreach ($child in @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)) {
+    if ($child.PSIsContainer) {
+      Remove-JunkTree $child.FullName
+    } else {
+      try { [IO.File]::SetAttributes($child.FullName, [IO.FileAttributes]::Normal) } catch { }
+      Remove-Item -LiteralPath $child.FullName -Force -ErrorAction SilentlyContinue
+    }
+  }
+  try { [IO.Directory]::Delete($path, $false) } catch { }
+}
+
 function Remove-JunkItem($it) {
   $before = Get-SizeMB $it.Path
   if ($it.ClearContents) {
@@ -343,15 +385,22 @@ function Remove-JunkItem($it) {
         Remove-Item -LiteralPath $child.FullName -Force -ErrorAction SilentlyContinue
       } elseif ($child.PSIsContainer) {
         cmd /c rmdir /s /q "$($child.FullName)" 2>&1 | Out-Null
+        Remove-JunkTree $child.FullName
       } else {
         Remove-Item -LiteralPath $child.FullName -Force -ErrorAction SilentlyContinue
+        if ([IO.File]::Exists($child.FullName)) {
+          try { [IO.File]::SetAttributes($child.FullName, [IO.FileAttributes]::Normal) } catch { }
+          Remove-Item -LiteralPath $child.FullName -Force -ErrorAction SilentlyContinue
+        }
       }
     }
   } else {
     # rmdir /s /q removes the directory itself without entering junction
     # targets (PS 5.1 Remove-Item -Recurse would follow them and could wipe
-    # user data behind a junction).
+    # user data behind a junction). Anything it leaves behind is handed to
+    # Remove-JunkTree (read-only bit / restrictive ACL).
     cmd /c rmdir /s /q "$($it.Path)" 2>&1 | Out-Null
+    Remove-JunkTree $it.Path
   }
   $after = Get-SizeMB $it.Path
   return ($before - $after)

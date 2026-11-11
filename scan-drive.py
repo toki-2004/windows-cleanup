@@ -7,6 +7,8 @@ Walks one drive once and reports what is worth reviewing before cleaning:
   * folders whose name looks like junk (cache / temp / log / update / old ...)
     above a size threshold - these are cleanup candidates, not orders to delete
   * side-by-side version folders of the same app (only the newest is in use)
+  * large installers / archives (exe, msi, iso, rar, 7z, zip ...) anywhere on
+    the drive - usually a leftover setup for something already installed
   * large loose files sitting in the drive root
   * what the recycle bin of that drive still holds
 
@@ -41,12 +43,16 @@ VERSION = re.compile(r'\d+(\.\d+)+')
 NO_VERSION_HINT = {'libraries', 'versions', 'saves', 'mods', 'assets', 'runtime',
                    'node_modules', '.git', 'venv', 'site-packages', 'plugins',
                    'screenshots', 'logs', 'config'}
+# Installers/archives: the program is already installed, the 2-4 GB setup sits
+# on the drive forever. Reported for review, never deleted by this tool.
+INSTALLER = re.compile(r'.(exe|msi|msix|iso|img|rar|7z|zip|tar|gz|txz)$', re.I)
 
 TOPS = []
 JUNK = []
 VERGROUPS = []
 LINKS = []
 ROOTFILES = []
+BIGFILES = []
 MIN = DEFAULT_MIN_MB * 1024 ** 2
 
 
@@ -91,7 +97,10 @@ def walk(path, level, inside_junk):
                     child[e.name] = size
                     total += size
                 elif e.is_file(follow_symlinks=False):
-                    total += e.stat(follow_symlinks=False).st_size
+                    st = e.stat(follow_symlinks=False)
+                    total += st.st_size
+                    if not inside_junk and st.st_size >= MIN and INSTALLER.search(e.name):
+                        BIGFILES.append((st.st_size, e.path))
             except OSError:
                 pass
     if level == 1:
@@ -190,6 +199,8 @@ def self_check():
     assert version_key('6-11(0.7-1498662)_split_result') is None
     assert JUNK_NAME.search('Cache') and JUNK_NAME.search('logs')
     assert not JUNK_NAME.search('Documents')
+    assert INSTALLER.search('Revit2018(64bit).rar') and INSTALLER.search('setup.EXE')
+    assert not INSTALLER.search('model.bin')
     raw = (b'\x02' * 8 + struct.pack('<Q', 4096) + struct.pack('<Q', 0) +
            struct.pack('<I', 0) + 'D:\\Download\\a.zip'.encode('utf-16-le'))
     size, _, path = parse_recycle_i(raw)
@@ -253,6 +264,12 @@ def main(argv):
         print(format(gb(old_total), '9.2f') + ' GB  ' + parent + '   keep ' + keep)
         for _, name, size in sorted(old, key=lambda x: -x[2]):
             print('           ' + format(gb(size), '9.2f') + ' GB  ' + name)
+
+    print('\n== large installers/archives >= ' + str(MIN // 1024 ** 2) + ' MB (already installed? review) ==')
+    big_total = sum(s for s, _ in BIGFILES)
+    print('   ' + format(gb(big_total), '.2f') + ' GB in ' + str(len(BIGFILES)) + ' files, top 20:')
+    for size, path in sorted(BIGFILES, reverse=True)[:20]:
+        print(format(gb(size), '9.2f') + ' GB  ' + path)
 
     print('\n== loose files in the drive root >= ' + str(MIN // 1024 ** 2) + ' MB ==')
     for size, path in sorted(ROOTFILES, reverse=True):

@@ -61,21 +61,26 @@ python scan-drive.py D: --min-mb 200   # only list entries of 200 MB or more
 python scan-drive.py --self-check      # check the version-sort / parsing logic
 ```
 
-It walks the drive once and prints candidates for review. Nothing is deleted,
-and directory junctions are never followed. The scanner needs Python 3.7+;
-`windows-cleanup.ps1` itself still runs on stock Windows PowerShell.
+It walks the drive once and prints candidates for review: top-level sizes,
+junk-named folders, side-by-side app versions, large installers/archives
+(a 4 GB setup for something installed a year ago is the usual offender), loose
+files in the drive root and what the recycle bin still holds. Nothing is
+deleted, and directory junctions are never followed. The scanner needs
+Python 3.7+; `windows-cleanup.ps1` itself still runs on stock Windows
+PowerShell.
 
 ## What is cleaned
 
-* SAFE: user temp files, browser caches (Edge / Chrome / Brave / Firefox),
-  Steam's embedded browser cache, crash dumps, thumbnail caches, WebCache, old
-  MATLAB ServiceHost versions, WeChat/QQ logs and crash info, CapCut runtime
-  caches, NVIDIA / DirectX shader caches, user-level Windows Error Reporting,
-  plus QQ Guild, NetEase live-stream companion (logs, web cache, media-SDK
-  logs), Soda Music, Riot Client,
-  CNKI E-Study, Epic Games Launcher and WeChat webview profile caches.
-* ASK: uv / npm / pip / Unity / cargo / Gradle caches, Hugging Face model cache,
-  conda package cache (runs
+* SAFE: user temp files, Squirrel/Electron installer temp (the leftover
+  `.nupkg` + `app.7z` of an update that already finished), browser caches
+  (Edge / Chrome / Brave / Firefox), Steam's embedded browser cache, crash
+  dumps, thumbnail caches, WebCache, old MATLAB ServiceHost versions,
+  WeChat/QQ logs and crash info, CapCut runtime caches, NVIDIA / DirectX
+  shader caches, user-level Windows Error Reporting, plus QQ Guild, NetEase
+  live-stream companion (logs, web cache, media-SDK logs), Soda Music, Riot
+  Client, CNKI E-Study, Epic Games Launcher and WeChat webview profile caches.
+* ASK: uv / npm / pip / Unity / cargo / Gradle caches, Hugging Face and Ollama
+  model weights, WPS document recovery points, conda package cache (runs
   `conda clean --all` automatically), game scratch caches, WeChat
   embedded-browser cache and mini-program plugin packages (skipped
   automatically while WeChat is running), WPS addons, browser Service
@@ -109,6 +114,30 @@ and directory junctions are never followed. The scanner needs Python 3.7+;
   be found, the item is skipped and the folder is never deleted directly.
 * Locked files (app currently running) are skipped and reported; close the app
   and run the script again.
+* If a folder refuses to delete (read-only files, or an ACL that grants no
+  DELETE - some apps install their old versions that way), the script retries
+  entry by entry, clearing the read-only bit, and still never descends into a
+  junction.
+
+## What is deliberately left alone
+
+These look like junk in a size report but are functional data, so they are
+never in the delete list - clean them by hand only if you know the tradeoff:
+
+* `C:\Windows\WinSxS` (component store) - DISM territory; cleaning it removes
+  the rollback data of installed updates.
+* Application content libraries - Autodesk Revit/CAD templates and family
+  libraries, Adobe Camera Raw profiles, NVIDIA NGX (DLSS models). Deleting them
+  breaks features until the app or driver is reinstalled.
+* Driver backups and driver installers kept by vendor tools - needed to roll a
+  driver back.
+* Kernel/memory dumps (Minidump, LiveKernelReports, MEMORY.DMP) - the only
+  forensic evidence after a bluescreen or freeze.
+* `pagefile.sys` / `swapfile.sys`, chat history and received files, project
+  folders, game installs and source code.
+* Conda packages that `conda clean` reports as in use: they are hard-linked
+  into environments, so deleting the folder breaks the environments.
+* Items skipped because the owning app is running (WeChat, Steam, browsers).
 
 ## Notes
 
@@ -120,6 +149,8 @@ and directory junctions are never followed. The scanner needs Python 3.7+;
   first game launch recompiles shaders and starts slightly slower.
 * Deleting the system Package Cache / VS installer cache means some programs
   will re-download installers for repair or uninstall.
+* Deleting ASK model weights (Hugging Face, Ollama) or WPS recovery points is
+  irreversible: models need a new download, WPS loses unsaved-work recovery.
 
 ## License
 
