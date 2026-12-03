@@ -194,14 +194,7 @@ set "DRIVE=%DRIVE:/=%"
 set "DRIVE=%DRIVE: =%"
 if not defined DRIVE goto :ds_both
 set "DRIVE=%DRIVE:~0,1%"
-set "DRIVE=%DRIVE:a=A%"
-set "DRIVE=%DRIVE:b=B%"
-set "DRIVE=%DRIVE:c=C%"
-set "DRIVE=%DRIVE:d=D%"
-set "DRIVE=%DRIVE:e=E%"
-set "DRIVE=%DRIVE:f=F%"
-set "DRIVE=%DRIVE:g=G%"
-set "DRIVE=%DRIVE:h=H%"
+for %%L in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do if /i "%DRIVE%"=="%%L" set "DRIVE=%%L"
 if not exist "%DRIVE%:\" (
   echo.
   echo [ERROR] Drive %DRIVE%: does not exist.
