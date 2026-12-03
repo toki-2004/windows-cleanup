@@ -16,6 +16,8 @@ GPU 着色器缓存、包管理器缓存（含 conda）、更新器残留、旧�
 * [3] 深度清理 - 额外删除可再生的缓存（SAFE + ASK 项）
 * [4] 管理员深度清理 - 包含系统级项目（会弹出 UAC 确认）
 * [5] 整盘扫描 - 只读报告任意磁盘（需要 Python）
+* [6] 系统维护 - TRIM、组件存储清理、启动项审计（需 UAC）
+* [7] 体检报告 - 固态 SMART、文件过滤驱动、剩余空间（只读）
 * [0] 退出
 
 ![一键菜单](assets/menu.png)
@@ -65,6 +67,26 @@ python scan-drive.py --self-check      # 校验版本号排序与回收站记录
 的大文件，以及回收站里还剩什么。扫描器只读、不删除任何文件，也不跟随目录联接
 （junction）。扫描器需要
 Python 3.7+；`windows-cleanup.ps1` 本身仍然只依赖系统自带的 Windows PowerShell。
+
+## 系统维护与体检（system-tune.ps1）
+
+`system-tune.ps1` 负责所有“不是垃圾”的维护动作：
+
+```powershell
+# 只读体检：固态 SMART、TRIM 状态、文件过滤驱动、存储错误、启动项、空间与内存
+powershell -ExecutionPolicy Bypass -File system-tune.ps1 -Report
+
+# 管理员维护（菜单 [6]）：垃圾清理、两个分区 ReTrim、DISM 组件存储清理、
+# 关闭快速启动、按需调整页面文件
+powershell -ExecutionPolicy Bypass -File system-tune.ps1 -Apply
+```
+
+`-Apply` 需要管理员权限，内部直接复用 `windows-cleanup.ps1 -Clean -Yes`，
+不重复实现删除逻辑；不会碰用户数据、驱动、安全软件、反作弊或系统服务。
+页面文件大小在下次重启后生效。
+
+这份体检报告也是排查“磁盘为什么 100%”最快的入口：它会列出固态温度、磨损度、
+每个 I/O 都要经过的文件过滤驱动，以及最近的 `stornvme` / `disk` 错误。
 
 ## 清理内容
 

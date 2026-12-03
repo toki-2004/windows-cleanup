@@ -17,6 +17,8 @@ To run the tool without typing commands, double-click `一键清理.bat`
 * [3] Deep clean - SAFE + ASK items (also regenerable caches)
 * [4] Admin deep clean - also ADMIN items (UAC prompt)
 * [5] Drive scan - read-only report for any drive (needs Python)
+* [6] System tune - TRIM, component-store cleanup, startup audit (UAC)
+* [7] Health report - SSD SMART, filter drivers, free space (read-only)
 * [0] Exit
 
 ![Menu](assets/menu.png)
@@ -68,6 +70,29 @@ files in the drive root and what the recycle bin still holds. Nothing is
 deleted, and directory junctions are never followed. The scanner needs
 Python 3.7+; `windows-cleanup.ps1` itself still runs on stock Windows
 PowerShell.
+
+## Maintenance and health check (system-tune.ps1)
+
+`system-tune.ps1` is the companion for everything that is not junk:
+
+```powershell
+# Read-only health report: SSD SMART, TRIM state, filter drivers, storage
+# errors, startup items, free space and memory
+powershell -ExecutionPolicy Bypass -File system-tune.ps1 -Report
+
+# Elevated maintenance (menu [6]): junk cleanup, ReTrim both volumes,
+# DISM component-store cleanup, disable Fast Startup, right-size the pagefile
+powershell -ExecutionPolicy Bypass -File system-tune.ps1 -Apply
+```
+
+`-Apply` requires administrator rights and reuses `windows-cleanup.ps1 -Clean -Yes`
+instead of duplicating its delete logic. It never touches user data, drivers,
+security software, anti-cheat or services. Pagefile changes take effect after
+the next reboot.
+
+The report is also the fastest way to answer "why is my disk at 100%": it shows
+the drive temperature, wear, the minifilters every I/O must pass through, and
+recent `stornvme` / `disk` errors.
 
 ## What is cleaned
 
